@@ -34,7 +34,10 @@ class OrderResult:
 class Broker(Protocol):
     def connect(self) -> None: ...
     def disconnect(self) -> None: ...
-    def bars(self, symbol: str, market: str) -> pd.DataFrame: ...
+    def bars(self, symbol: str, market: str) -> pd.DataFrame:
+        """Recent bars, oldest first. `date` is each bar's start time in UTC (naive values
+        are read as UTC). The last bar may still be forming."""
+        ...
     def positions(self) -> dict[str, Position]: ...
     def net_liquidation(self) -> float: ...
     def place_limit(
@@ -93,6 +96,7 @@ class IBKRBroker:
             barSizeSetting=m.bar_size,
             whatToShow="TRADES" if market == "stocks" else "AGGTRADES",
             useRTH=market == "stocks",
+            formatDate=2,  # bar start times as UTC datetimes
         )
         df = util.df(raw)
         if df is None or df.empty:

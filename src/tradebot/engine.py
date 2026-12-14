@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Callable
 from zoneinfo import ZoneInfo
 
+import pandas as pd
+
 from .broker import Broker, Position
 from .config import Config
 from .journal import Journal, now_utc
@@ -27,6 +29,20 @@ def stock_market_open(now: datetime) -> bool:
     no fresh bars on those days, so no crossover can trigger."""
     et = now.astimezone(ET)
     return et.weekday() < 5 and MARKET_OPEN <= et.time() < MARKET_CLOSE
+
+
+def completed_bars(bars: pd.DataFrame, now: datetime, bar_seconds: int) -> pd.DataFrame:
+    """Drop bars that have not finished yet.
+
+    IBKR includes the current, still-forming bar in historical data. Its close, volume and
+    the indicators built on them keep changing until the bar ends, while backtests and ML
+    training only ever see finished bars. Deciding on finished bars only keeps live trading
+    consistent with both.
+    """
+    if bars.empty:
+        return bars
+    ends = pd.to_datetime(bars["date"], utc=True) + pd.Timedelta(seconds=bar_seconds)
+    return bars[(ends <= pd.Timestamp(now)).to_numpy()].reset_index(drop=True)
 
 
 def in_flatten_window(now: datetime, minutes: int) -> bool:
@@ -51,6 +67,8 @@ class Engine:
         self.clock = clock
         self.halted_day = None
         self.committed_usd = 0.0
+        self.last_decided_bar: dict[str, pd.Timestamp] = {}
+        self.stale_reported: set[tuple[str, pd.Timestamp]] = set()
 
     # ---- main loop -------------------------------------------------------
 
@@ -125,11 +143,25 @@ class Engine:
                     return -1 if self.close(pos, "end-of-day flatten") else 0
                 return 0
 
-        bars = self.broker.bars(symbol, market)
+        raw = self.broker.bars(symbol, market)
+        if raw.empty:
+            return 0
+        # The latest traded price (possibly from the forming bar) sets order prices;
+        # buy and sell decisions use finished bars only.
+        price = float(raw["close"].iloc[-1])
+        bars = completed_bars(raw, now, mcfg.bar_seconds)
         if bars.empty:
             return 0
+        bar_len = pd.Timedelta(seconds=mcfg.bar_seconds)
+        bar_start = pd.to_datetime(bars["date"].iloc[-1], utc=True)
+        if pd.Timestamp(now) - (bar_start + bar_len) > 2 * bar_len:
+            self.report_stale(symbol, market, bar_start, now)
+            return 0
+        # The loop polls more often than bars finish: decide once per finished bar.
+        if self.last_decided_bar.get(symbol) == bar_start:
+            return 0
+        self.last_decided_bar[symbol] = bar_start
         df = add_indicators(bars, self.cfg.strategy)
-        price = float(df["close"].iloc[-1])
 
         if pos:
             sig = exit_signal(df, pos.avg_cost, self.cfg.strategy, self.cfg.risk)
@@ -169,6 +201,22 @@ class Engine:
             return 0
         self.committed_usd += qty * limit
         return 1
+
+    def report_stale(self, symbol, market, bar_start, now) -> None:
+        """Journal once per symbol and bar when the newest finished bar is too old to act on.
+        Right after the stock open the newest bar is yesterday's last one; that is expected."""
+        if (symbol, bar_start) in self.stale_reported:
+            return
+        if market == "stocks":
+            opened = datetime.combine(now.astimezone(ET).date(), MARKET_OPEN, tzinfo=ET)
+            if now - opened < timedelta(seconds=3 * self.cfg.market(market).bar_seconds):
+                return
+        self.stale_reported.add((symbol, bar_start))
+        self.journal.event(
+            "stale",
+            f"no fresh bars: newest finished bar started {bar_start:%Y-%m-%d %H:%M} UTC",
+            symbol,
+        )
 
     # ---- orders ----------------------------------------------------------
 

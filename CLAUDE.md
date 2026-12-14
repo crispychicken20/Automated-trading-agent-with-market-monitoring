@@ -10,6 +10,7 @@ summarize and advise**.
 2. Summarize for the user: day P&L, trades and their reasons, blocked signals, errors, halts.
 3. Flag anything abnormal:
    - any `error` events, especially repeated ones (connection loss, contract lookups failing)
+   - `stale` events: the data feed stopped for a symbol, so the bot is not trading it
    - a `halt` (daily loss limit hit)
    - orders that are not `Filled` (cancelled limits mean slippage_bps may be too tight)
    - no equity snapshots in the last hour while the market is open (engine may be down)

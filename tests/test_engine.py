@@ -1,3 +1,4 @@
+import pandas as pd
 from conftest import MARKET_HOURS, NEAR_CLOSE, WEEKEND, FakeBroker, crossover_bars, flat_bars
 
 from tradebot.broker import Position
@@ -6,6 +7,7 @@ from tradebot.report import build_report
 
 
 def engine(cfg, journal, broker, now):
+    broker.now = now
     return Engine(cfg, broker, journal, clock=lambda: now)
 
 
@@ -83,3 +85,69 @@ def test_errors_are_journaled_and_loop_continues(cfg, journal, tmp_path):
 
     engine(cfg, journal, Flaky(), MARKET_HOURS).run()
     assert "Errors: 1" in build_report(journal, MARKET_HOURS.date())
+
+
+# ---- decisions use finished bars only ---------------------------------------
+
+def test_completed_bars_drops_the_forming_bar():
+    from datetime import timedelta
+
+    from conftest import make_bars
+
+    from tradebot.engine import completed_bars
+
+    bars = make_bars([1.0, 2.0, 3.0])
+    bars["date"] = pd.date_range("2026-09-29 14:45", periods=3, freq="5min", tz="UTC")
+    now = MARKET_HOURS  # 15:00: the 14:55 bar has just finished, nothing is forming
+    assert len(completed_bars(bars, now, 300)) == 3
+    assert len(completed_bars(bars, now - timedelta(minutes=2), 300)) == 2
+
+
+def test_no_trade_on_a_crossover_that_only_exists_in_the_forming_bar(cfg, journal):
+    from datetime import timedelta
+
+    cfg.crypto.enabled = False
+    broker = FakeBroker({"AAA": crossover_bars()}, lag=timedelta(minutes=-3))
+    clock = {"now": MARKET_HOURS}
+    eng = Engine(cfg, broker, journal, clock=lambda: clock["now"])
+    eng.tick()
+    assert broker.orders == []  # the crossover bar is still forming
+
+    clock["now"] = broker.now = MARKET_HOURS + timedelta(minutes=3)
+    broker.lag = timedelta(0)  # same bars, and now the last one has finished
+    eng.tick()
+    assert [(o[0], o[2]) for o in broker.orders] == [("AAA", "BUY")]
+
+
+def test_decides_once_per_finished_bar(cfg, journal):
+    cfg.crypto.enabled = False
+    cfg.risk.max_open_positions = 0  # every buy signal gets blocked and journaled
+    broker = FakeBroker({"AAA": crossover_bars()})
+    eng = engine(cfg, journal, broker, MARKET_HOURS)
+    eng.tick()
+    eng.tick()  # a second poll inside the same bar
+    assert "Blocked signals: 1" in build_report(journal, MARKET_HOURS.date())
+
+
+def test_stale_bars_are_not_traded_and_are_reported(cfg, journal):
+    from datetime import timedelta
+
+    cfg.crypto.enabled = False
+    broker = FakeBroker({"AAA": crossover_bars()}, lag=timedelta(minutes=30))
+    eng = engine(cfg, journal, broker, MARKET_HOURS)
+    eng.tick()
+    eng.tick()
+    assert broker.orders == []
+    assert "Stale data warnings: 1" in build_report(journal, MARKET_HOURS.date())
+
+
+def test_yesterdays_bars_at_the_open_are_skipped_quietly(cfg, journal):
+    from datetime import timedelta
+
+    from conftest import OPEN
+
+    cfg.crypto.enabled = False
+    broker = FakeBroker({"AAA": crossover_bars()}, lag=timedelta(hours=17, minutes=30))
+    engine(cfg, journal, broker, OPEN + timedelta(minutes=2)).tick()
+    assert broker.orders == []
+    assert "Stale data warnings: 0" in build_report(journal, OPEN.date())

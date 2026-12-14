@@ -46,6 +46,11 @@ tradebot report → reports/YYYY-MM-DD.md → read by the agent
 - **Stocks** trade only during regular US hours (9:30–16:00 ET) and are flattened shortly before
   the close, so nothing is held overnight. **Crypto** (BTC, ETH via Paxos) trades 24/7.
 
+Decisions are made only on **finished** 5-minute bars, the same bars the backtest uses, once
+per bar. The bar that is still forming only sets the order's limit price. If the newest
+finished bar is too old (a stalled data feed), the bot skips that symbol and logs a stale-data
+warning.
+
 All numbers are in `config.yaml`.
 
 ### Risk controls (enforced in code)

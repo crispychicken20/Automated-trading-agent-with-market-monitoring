@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
@@ -13,6 +13,8 @@ from tradebot.journal import Journal
 MARKET_HOURS = datetime(2026, 9, 29, 15, 0, tzinfo=timezone.utc)
 # Same day, 15:55 ET (inside the 10-minute flatten window)
 NEAR_CLOSE = datetime(2026, 9, 29, 19, 55, tzinfo=timezone.utc)
+# Same day, 09:30 ET: the open
+OPEN = datetime(2026, 9, 29, 13, 30, tzinfo=timezone.utc)
 # Saturday
 WEEKEND = datetime(2026, 10, 3, 15, 0, tzinfo=timezone.utc)
 
@@ -59,8 +61,15 @@ def journal(cfg):
 
 
 class FakeBroker:
-    def __init__(self, bars=None, equity=100_000.0):
+    """Serves 5-minute bars re-stamped so the newest one ends at `now - lag`.
+
+    lag 0 means the last bar just finished; a negative lag (e.g. -3 min) means it is still
+    forming; a large positive lag means the data feed stalled.
+    """
+
+    def __init__(self, bars=None, equity=100_000.0, now=MARKET_HOURS, lag=timedelta(0)):
         self.bars_map = bars or {}
+        self.now, self.lag = now, lag
         self.pos: dict[str, Position] = {}
         self.equity = equity
         self.orders = []
@@ -70,7 +79,11 @@ class FakeBroker:
     def sleep(self, seconds): pass
 
     def bars(self, symbol, market):
-        return self.bars_map.get(symbol, make_bars([]))
+        df = self.bars_map.get(symbol, make_bars([])).copy()
+        if len(df):
+            last_start = self.now - self.lag - timedelta(minutes=5)
+            df["date"] = pd.date_range(end=last_start, periods=len(df), freq="5min")
+        return df
 
     def positions(self):
         return dict(self.pos)

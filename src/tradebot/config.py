@@ -29,6 +29,13 @@ class MarketConfig:
     flatten_minutes_before_close: int = 10
     qty_decimals: int = 0
 
+    @property
+    def bar_seconds(self) -> int:
+        """Length of one bar, from an IBKR bar size such as "5 mins" or "1 hour"."""
+        n, unit = self.bar_size.split()
+        per = {"sec": 1, "min": 60, "hour": 3600, "day": 86400}[unit.rstrip("s")]
+        return int(n) * per
+
 
 @dataclass
 class StrategyConfig:
