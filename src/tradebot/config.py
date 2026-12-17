@@ -8,6 +8,32 @@ from pathlib import Path
 import yaml
 
 LIVE_PORTS = {7496, 4001}
+# IBKR paper account numbers start with "D" (DU... for individual accounts, DF... for advisor
+# accounts). Live accounts start with U, F or I.
+PAPER_ACCOUNT_PREFIX = "D"
+
+
+class LiveAccountError(RuntimeError):
+    """Connected to a live (real-money) account without ibkr.allow_live."""
+
+
+def check_paper_accounts(accounts: list[str], allow_live: bool) -> None:
+    """Refuse a live account unless the user opted in. The port alone can't tell: TWS lets
+    any login use any API port, so the account number is what proves it is paper money."""
+    if allow_live:
+        return
+    if not accounts:
+        raise LiveAccountError(
+            "IBKR did not report an account number, so the bot can't confirm this is a "
+            "paper account. Make sure TWS has finished logging in, then try again."
+        )
+    live = [a for a in accounts if not a.startswith(PAPER_ACCOUNT_PREFIX)]
+    if live:
+        raise LiveAccountError(
+            f"TWS is logged into a LIVE account ({', '.join(live)}). Paper accounts start "
+            "with DU. Log out of TWS and log back in with your paper trading username. "
+            "To trade real money on purpose, set ibkr.allow_live: true in config.yaml."
+        )
 
 
 @dataclass

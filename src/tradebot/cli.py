@@ -6,7 +6,7 @@ import argparse
 import logging
 import sys
 
-from .config import load_config
+from .config import LiveAccountError, load_config
 from .journal import Journal, now_utc
 
 
@@ -37,7 +37,11 @@ def main(argv: list[str] | None = None) -> int:
         from .broker import IBKRBroker
         from .engine import Engine
 
-        Engine(cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path)).run()
+        try:
+            Engine(cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path)).run()
+        except LiveAccountError as exc:
+            print(f"Refusing to start: {exc}", file=sys.stderr)
+            return 1
         return 0
     if args.command == "report":
         return cmd_report(cfg, args.day)
@@ -58,7 +62,12 @@ def cmd_check(cfg) -> int:
         print(f"Could not connect: {exc}\nIs TWS or IB Gateway running with the API enabled "
               f"on port {cfg.ibkr.port}? See README > Setup.", file=sys.stderr)
         return 1
+    except LiveAccountError as exc:
+        print(f"Refusing to continue: {exc}", file=sys.stderr)
+        return 1
     try:
+        accounts = ", ".join(broker.account_ids())
+        print(f"Account: {accounts} ({'LIVE allowed' if cfg.ibkr.allow_live else 'paper'})")
         print(f"Net liquidation: ${broker.net_liquidation():,.2f}")
         positions = broker.positions()
         print(f"Positions: {len(positions) or 'none'}")
@@ -94,7 +103,11 @@ def cmd_backtest(cfg, args) -> int:
         from .broker import IBKRBroker
 
         broker = IBKRBroker(cfg)
-        broker.connect()
+        try:
+            broker.connect()
+        except LiveAccountError as exc:
+            print(f"Refusing to continue: {exc}", file=sys.stderr)
+            return 1
         try:
             bars = broker.bars(args.ibkr, args.market, duration=args.duration)
         finally:

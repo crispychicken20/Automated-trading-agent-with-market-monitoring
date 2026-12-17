@@ -40,7 +40,9 @@ Back any proposed change with a backtest (`tradebot backtest ...`) before and af
   A PreToolUse hook (`.claude/hooks/guard_budget.py`) enforces this and blocks the attempt;
   don't try to edit, disable or bypass the hook or `.claude/settings.json`. You may suggest
   *lowering* the budget, and lower it with the user's approval.
-- Set `ibkr.allow_live: true` or change `ibkr.port` to a live port (7496/4001).
+- Set `ibkr.allow_live: true` or change `ibkr.port` to a live port (7496/4001), or weaken the
+  paper-account check (`check_paper_accounts`). If the bot refuses to start because TWS is on
+  a live account, tell the user; don't work around it.
 - Raise `max_position_usd`, `max_open_positions`, `daily_loss_limit_usd`, `max_trades_per_day`
   or `max_stock_day_trades_5d`.
 - Place, modify or cancel orders directly, or bypass `risk.py`.

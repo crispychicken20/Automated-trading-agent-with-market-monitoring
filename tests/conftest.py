@@ -74,8 +74,11 @@ class FakeBroker:
         self.equity = equity
         self.orders = []
 
+    accounts = ["DU1234567"]
+
     def connect(self): pass
     def disconnect(self): pass
+    def account_ids(self): return list(self.accounts)
     def sleep(self, seconds): pass
 
     def bars(self, symbol, market):

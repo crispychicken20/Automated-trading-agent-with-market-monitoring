@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .broker import Broker, Position
-from .config import Config
+from .config import Config, LiveAccountError, check_paper_accounts
 from .journal import Journal, now_utc
 from .risk import AccountState, RiskManager
 from .strategy import add_indicators, entry_signal, exit_signal
@@ -74,7 +74,16 @@ class Engine:
 
     def run(self) -> None:
         self.broker.connect()
-        self.journal.event("start", "engine started", config_port=self.cfg.ibkr.port)
+        accounts = self.broker.account_ids()
+        try:
+            check_paper_accounts(accounts, self.cfg.ibkr.allow_live)
+        except LiveAccountError as exc:
+            self.journal.event("stop", f"refused to start: {exc}")
+            self.broker.disconnect()
+            raise
+        self.journal.event(
+            "start", "engine started", config_port=self.cfg.ibkr.port, accounts=accounts
+        )
         log.info("engine started; create a file named %s to stop", self.cfg.engine.kill_switch_file)
         try:
             while True:

@@ -10,7 +10,7 @@ from typing import Protocol
 
 import pandas as pd
 
-from .config import Config
+from .config import Config, LiveAccountError, check_paper_accounts
 
 BAR_COLUMNS = ["date", "open", "high", "low", "close", "volume"]
 
@@ -34,6 +34,7 @@ class OrderResult:
 class Broker(Protocol):
     def connect(self) -> None: ...
     def disconnect(self) -> None: ...
+    def account_ids(self) -> list[str]: ...
     def bars(self, symbol: str, market: str) -> pd.DataFrame:
         """Recent bars, oldest first. `date` is each bar's start time in UTC (naive values
         are read as UTC). The last bar may still be forming."""
@@ -62,6 +63,14 @@ class IBKRBroker:
     def connect(self) -> None:
         c = self.cfg.ibkr
         self.ib.connect(c.host, c.port, clientId=c.client_id, timeout=15)
+        try:
+            check_paper_accounts(self.account_ids(), c.allow_live)
+        except LiveAccountError:
+            self.disconnect()
+            raise
+
+    def account_ids(self) -> list[str]:
+        return list(self.ib.managedAccounts())
 
     def disconnect(self) -> None:
         if self.ib.isConnected():

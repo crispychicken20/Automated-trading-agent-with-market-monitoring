@@ -7,7 +7,8 @@ used in the automated tests.*
 A rules-based day-trading bot for **Interactive Brokers** that trades **US stocks and crypto**,
 supervised by an AI agent (Claude) that checks on it on a schedule.
 
-> **Paper trading by default.** The bot refuses to connect to IBKR's live ports unless you
+> **Paper trading by default.** The bot refuses IBKR's live ports, and refuses to run when TWS
+> is logged into a live account (paper account numbers start with **DU**), unless you
 > explicitly set `ibkr.allow_live: true`. Nothing here is financial advice, and no strategy is
 > guaranteed to make money. Backtest and paper trade for weeks before risking real funds.
 
@@ -65,6 +66,8 @@ All numbers are in `config.yaml`.
 - Pattern-day-trader guard for stocks (max day trades in 5 business days)
 - **Kill switch**: create a file named `KILL` in the project folder and the bot flattens all
   positions and exits
+- **Paper-account check**: on connecting, the bot reads the account number from IBKR and stops
+  if it isn't a paper account (DU…). This catches logging into TWS with your real login.
 - Orders are marketable **limit** orders (price ± `slippage_bps`), never unbounded market orders
 
 Stop-loss and take-profit are checked by the bot each poll. They are **not** resting orders at
