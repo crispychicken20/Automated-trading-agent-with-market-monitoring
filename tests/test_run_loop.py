@@ -164,3 +164,41 @@ def test_kill_switch_reconnects_first_to_flatten(cfg, journal):
     broker.pos["AAA"] = Position("AAA", "stocks", 10, 100.0)
     make(cfg, journal, broker).run()
     assert [(o[0], o[2]) for o in broker.orders] == [("AAA", "SELL")]
+
+
+def test_cli_run_exits_3_when_tws_is_not_running(monkeypatch, tmp_path):
+    import tradebot.broker as broker_mod
+    from tradebot import cli
+
+    class NoTWS:
+        def __init__(self, cfg): pass
+        def connect(self): raise ConnectionRefusedError("connection refused")
+        def disconnect(self): pass
+
+    monkeypatch.setattr(broker_mod, "IBKRBroker", NoTWS)
+    monkeypatch.chdir(tmp_path)
+    cfg_src = Path(__file__).resolve().parents[1] / "config.yaml"
+    (tmp_path / "config.yaml").write_text(cfg_src.read_text())
+    assert cli.main(["run", "--until-close"]) == cli.EXIT_NO_TWS
+
+
+def test_cli_log_file_gets_the_log_lines(monkeypatch, tmp_path):
+    import tradebot.broker as broker_mod
+    from tradebot import cli
+
+    class NoTWS:
+        def __init__(self, cfg): pass
+        def connect(self): raise ConnectionRefusedError("connection refused")
+
+    monkeypatch.setattr(broker_mod, "IBKRBroker", NoTWS)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text(
+        (Path(__file__).resolve().parents[1] / "config.yaml").read_text())
+    log = tmp_path / "logs" / "run.log"
+
+    cli.main(["--log-file", str(log), "run"])
+    import logging
+    logging.getLogger("tradebot").info("hello from the bot")
+    for h in logging.getLogger().handlers:
+        h.flush()
+    assert "hello from the bot" in log.read_text(encoding="utf-8")

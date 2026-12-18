@@ -5,14 +5,21 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from .config import LiveAccountError, load_config
 from .journal import Journal, now_utc
 
 
+# `tradebot run` exit code when TWS could not be reached at start, so a scheduler can retry
+# (a refused live account exits 1 and must not be retried).
+EXIT_NO_TWS = 3
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="tradebot", description=__doc__)
     parser.add_argument("--config", default="config.yaml")
+    parser.add_argument("--log-file", help="also append log lines to this file")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("check", help="connect to IBKR and print account, positions and config")
@@ -33,7 +40,14 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--fee", type=float, default=1.0, help="fee per order in dollars")
 
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    if args.log_file:
+        Path(args.log_file).parent.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(args.log_file, encoding="utf-8"))
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers,
+        force=True,
+    )
     cfg = load_config(args.config)
 
     if args.command == "check":
@@ -47,12 +61,14 @@ def main(argv: list[str] | None = None) -> int:
                 until_close=args.until_close
             )
         except LiveAccountError as exc:
+            logging.getLogger("tradebot").error("refusing to start: %s", exc)
             print(f"Refusing to start: {exc}", file=sys.stderr)
             return 1
         except OSError as exc:
+            logging.getLogger("tradebot").error("could not connect to TWS: %r", exc)
             print(f"Could not connect: {exc}\nIs TWS or IB Gateway running with the API enabled "
                   f"on port {cfg.ibkr.port}? See README > Setup.", file=sys.stderr)
-            return 1
+            return EXIT_NO_TWS
         if report is not None:
             print(f"Session over. Report: {report}")
         return 0

@@ -122,10 +122,34 @@ A backtest CSV needs the columns `date,open,high,low,close,volume`.
   watching overnight. It then writes `reports/YYYY-MM-DD.md` and prints the path.
 - On a weekend or market holiday, or after the close, it exits right away without trading.
 
-To start it automatically, schedule `tradebot run --until-close` for each weekday morning
-(Windows Task Scheduler, cron or launchd). TWS has to be running and logged in by then; TWS also
-restarts itself once a day (*File → Global Configuration → Lock and Exit*), so set that time to
-after the close.
+### Starting it automatically (Windows)
+
+`scripts/windows/` has a scheduled task that runs a trading day every weekday:
+
+```powershell
+cd <path to this repo>
+powershell -ExecutionPolicy Bypass -File scripts\windows\install-task.ps1
+Start-ScheduledTask -TaskName "Tradebot trading day"   # optional: try it now
+```
+
+- It starts at 9:00 am ET (6:00 am on Pacific time), converted to the PC's time zone. Pass
+  `-EasternStart "09:15"` to change it.
+- It runs `tradebot run --until-close` and appends everything to `logs\run-YYYY-MM-DD.log`.
+- If TWS isn't up yet, it retries every 2 minutes for up to an hour. A refused live account
+  is never retried.
+- It wakes the PC from sleep and runs late if the PC was off. Holidays need nothing: the bot
+  exits right away.
+- A leftover `KILL` file stops each day at once; the log warns about it.
+- Remove it with `Unregister-ScheduledTask -TaskName "Tradebot trading day"`.
+
+**TWS must be running and logged in** (paper) when the task starts. You stay logged in through
+the week if TWS is set to restart rather than exit daily: *File → Global Configuration → Lock and
+Exit*, choose *Auto restart* and set the time to after the close (e.g. 11:45 pm). IBKR still
+asks for a fresh login once a week, on Sundays. Windows must also stay logged in (locked is
+fine), and the PC's sleep settings must allow wake timers.
+
+On macOS or Linux, schedule `tradebot --log-file logs/run.log run --until-close` with cron or
+launchd instead.
 
 ### If TWS disconnects
 

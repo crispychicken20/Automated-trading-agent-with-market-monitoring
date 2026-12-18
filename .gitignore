@@ -6,3 +6,4 @@ data/*.sqlite
 reports/*.md
 KILL
 .env
+logs/
