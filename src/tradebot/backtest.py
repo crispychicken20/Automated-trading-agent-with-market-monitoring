@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .config import RiskConfig, StrategyConfig
+from .hours import stock_entry_allowed
 from .risk import RiskManager
 from .strategy import add_indicators, entry_signal, exit_signal
 
@@ -57,14 +58,20 @@ def run_backtest(
     qty_decimals: int = 0,
     fee_per_order: float = 1.0,
     flatten_daily: bool = False,
+    entry_hours: tuple[int, int] | None = None,
+    bar_seconds: int = 300,
 ) -> BacktestResult:
     """Long-only simulation. Fills at the bar close adjusted by slippage_bps.
 
     With flatten_daily (stocks), any open position is closed on the last bar of each day.
+    With entry_hours=(minutes_after_open, minutes_before_close), new positions open only
+    inside that part of the US session, judged at the close of the signal bar, the same
+    rule live trading uses. Bar dates are start times in UTC (naive values read as UTC).
     """
     risk = RiskManager(risk_cfg)
     df = add_indicators(bars.reset_index(drop=True), strat)
     days = pd.to_datetime(df["date"]).dt.date if flatten_daily else None
+    bar_ends = pd.to_datetime(df["date"], utc=True) + pd.Timedelta(seconds=bar_seconds)
     result = BacktestResult()
     pos = None  # (entry_time, entry_price, qty)
 
@@ -87,6 +94,8 @@ def run_backtest(
             continue
 
         if last_bar_of_day:
+            continue
+        if entry_hours and not stock_entry_allowed(bar_ends.iloc[i].to_pydatetime(), *entry_hours):
             continue
         if entry_signal(window, strat).action == "buy":
             entry_px = risk.limit_price("BUY", price)

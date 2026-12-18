@@ -45,7 +45,10 @@ tradebot report → reports/YYYY-MM-DD.md → read by the agent
   1.5× the recent average, and RSI is below 70.
 - **Exit:** stop-loss (−1.5%), take-profit (+3%), or the fast EMA dropping back below the slow EMA.
 - **Stocks** trade only during regular US hours (9:30–16:00 ET) and are flattened shortly before
-  the close, so nothing is held overnight. **Crypto** (BTC, ETH via Paxos) trades 24/7.
+  the close, so nothing is held overnight. New stock positions open only between **10:00 and
+  15:00 ET** (`no_entry_minutes_after_open` / `no_entry_minutes_before_close`): the opening and
+  closing volume spikes pass the volume filter every day without being real breakouts. Exits
+  are allowed at any time. Backtests apply the same window. **Crypto** (BTC, ETH via Paxos) trades 24/7.
 
 Decisions are made only on **finished** 5-minute bars, the same bars the backtest uses, once
 per bar. The bar that is still forming only sets the order's limit price. If the newest

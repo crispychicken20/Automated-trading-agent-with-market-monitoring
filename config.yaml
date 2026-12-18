@@ -20,6 +20,10 @@ markets:
     history: "2 D"
     # Close all stock positions this many minutes before the 16:00 ET close.
     flatten_minutes_before_close: 10
+    # No NEW positions in the first/last stretch of the day. Opening and closing volume
+    # spikes pass the volume filter every day without being real breakouts.
+    no_entry_minutes_after_open: 30
+    no_entry_minutes_before_close: 60
   crypto:
     enabled: true
     # IBKR crypto trades through Paxos. Long-only (IBKR does not allow shorting crypto).

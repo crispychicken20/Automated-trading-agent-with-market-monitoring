@@ -53,6 +53,9 @@ class MarketConfig:
     bar_size: str = "5 mins"
     history: str = "2 D"
     flatten_minutes_before_close: int = 10
+    # Stocks only: no new positions this soon after the open or before the close.
+    no_entry_minutes_after_open: int = 30
+    no_entry_minutes_before_close: int = 60
     qty_decimals: int = 0
 
     @property

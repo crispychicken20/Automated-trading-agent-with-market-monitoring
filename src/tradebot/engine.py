@@ -4,31 +4,20 @@ from __future__ import annotations
 
 import logging
 import traceback
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable
-from zoneinfo import ZoneInfo
 
 import pandas as pd
 
 from .broker import Broker, Position
 from .config import Config, LiveAccountError, check_paper_accounts
+from .hours import ET, MARKET_OPEN, in_flatten_window, stock_entry_allowed, stock_market_open
 from .journal import Journal, now_utc
 from .risk import AccountState, RiskManager
 from .strategy import add_indicators, entry_signal, exit_signal
 
 log = logging.getLogger("tradebot")
-
-ET = ZoneInfo("America/New_York")
-MARKET_OPEN = time(9, 30)
-MARKET_CLOSE = time(16, 0)
-
-
-def stock_market_open(now: datetime) -> bool:
-    """Regular US trading hours. Exchange holidays are not modelled; IBKR simply returns
-    no fresh bars on those days, so no crossover can trigger."""
-    et = now.astimezone(ET)
-    return et.weekday() < 5 and MARKET_OPEN <= et.time() < MARKET_CLOSE
 
 
 def completed_bars(bars: pd.DataFrame, now: datetime, bar_seconds: int) -> pd.DataFrame:
@@ -43,12 +32,6 @@ def completed_bars(bars: pd.DataFrame, now: datetime, bar_seconds: int) -> pd.Da
         return bars
     ends = pd.to_datetime(bars["date"], utc=True) + pd.Timedelta(seconds=bar_seconds)
     return bars[(ends <= pd.Timestamp(now)).to_numpy()].reset_index(drop=True)
-
-
-def in_flatten_window(now: datetime, minutes: int) -> bool:
-    et = now.astimezone(ET)
-    cutoff = (datetime.combine(et.date(), MARKET_CLOSE) - timedelta(minutes=minutes)).time()
-    return et.weekday() < 5 and cutoff <= et.time() < MARKET_CLOSE
 
 
 class Engine:
@@ -180,6 +163,15 @@ class Engine:
 
         sig = entry_signal(df, self.cfg.strategy)
         if sig.action != "buy":
+            return 0
+        decided_at = (bar_start + bar_len).to_pydatetime()
+        if market == "stocks" and not stock_entry_allowed(
+            decided_at, mcfg.no_entry_minutes_after_open, mcfg.no_entry_minutes_before_close
+        ):
+            self.journal.event(
+                "blocked", "buy signal blocked: outside stock entry hours", symbol,
+                signal=sig.reason,
+            )
             return 0
         state = AccountState(
             open_positions=open_count,

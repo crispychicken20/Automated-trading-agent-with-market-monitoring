@@ -126,6 +126,11 @@ def cmd_backtest(cfg, args) -> int:
     result = run_backtest(
         bars, cfg.strategy, cfg.risk, qty_decimals=m.qty_decimals,
         fee_per_order=args.fee, flatten_daily=args.market == "stocks",
+        entry_hours=(
+            (m.no_entry_minutes_after_open, m.no_entry_minutes_before_close)
+            if args.market == "stocks" else None
+        ),
+        bar_seconds=m.bar_seconds,
     )
     for t in result.trades:
         print(f"{t.entry_time} -> {t.exit_time}  {t.entry:.2f} -> {t.exit:.2f}  "
