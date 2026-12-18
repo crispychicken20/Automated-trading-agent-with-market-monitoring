@@ -71,7 +71,9 @@ def test_ibkr_connection_accepts_a_paper_account(cfg):
 # ---- IBKR data conversion (works with ib_async 2.x and 3.x) -----------------
 
 def test_ibkr_bars_become_a_dataframe_without_polars(cfg):
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
+
+    from decimal import Decimal
 
     from ib_async import BarData
 
@@ -80,15 +82,24 @@ def test_ibkr_bars_become_a_dataframe_without_polars(cfg):
             return [contract]
 
         def reqHistoricalData(self, *args, **kwargs):
-            t = datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
-            return [BarData(date=t, open=1.0, high=2.0, low=0.5, close=1.5, volume=100,
-                            average=1.2, barCount=7)]
+            t = datetime(2026, 12, 18, 14, 30, tzinfo=timezone.utc)
+            # IBKR sends volume as a Decimal
+            return [BarData(date=t + timedelta(minutes=5 * i), open=1.0, high=2.0, low=0.5,
+                            close=1.5 + i, volume=Decimal("100.5") * (2 if i == 29 else 1),
+                            average=1.2, barCount=7) for i in range(30)]
 
     broker = IBKRBroker(cfg)
     broker.ib = BarsIB(["DU1234567"])
     df = broker.bars("SPY", "stocks")
     assert list(df.columns) == ["date", "open", "high", "low", "close", "volume"]
     assert df["close"].iloc[0] == 1.5
+    assert df["volume"].dtype == float
+    # the strategy can do its math on IBKR's data, including the volume ratio
+    from tradebot.backtest import run_backtest
+    from tradebot.strategy import add_indicators, entry_signal
+
+    entry_signal(add_indicators(df, cfg.strategy), cfg.strategy)
+    run_backtest(df, cfg.strategy, cfg.risk)
 
 
 def test_ibkr_empty_history_is_an_empty_frame(cfg):

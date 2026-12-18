@@ -106,8 +106,10 @@ class IBKRBroker:
             formatDate=2,  # bar start times as UTC datetimes
         )
         # Built by hand: ib_async's util.df() needs polars from version 3 on.
+        # IBKR sends volume as Decimal; the strategy does float math, so convert.
         return pd.DataFrame(
-            [[getattr(bar, col) for col in BAR_COLUMNS] for bar in raw or []],
+            [[bar.date, *(float(getattr(bar, col)) for col in BAR_COLUMNS[1:])]
+             for bar in raw or []],
             columns=BAR_COLUMNS,
         )
 
