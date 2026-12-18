@@ -9,7 +9,7 @@ description = "Rules-based IBKR day-trading bot for stocks and crypto, supervise
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
-    "ib_async>=2.0",
+    "ib_async>=2.0,<4",
     "pandas>=2.0",
     "pyyaml>=6.0",
     "tzdata; platform_system == 'Windows'",

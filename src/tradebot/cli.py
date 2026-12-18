@@ -112,6 +112,10 @@ def cmd_backtest(cfg, args) -> int:
             bars = broker.bars(args.ibkr, args.market, duration=args.duration)
         finally:
             broker.disconnect()
+        if bars.empty:
+            print(f"IBKR returned no price data for {args.ibkr} ({args.market}). Check the "
+                  "error above, usually a missing market data subscription.", file=sys.stderr)
+            return 1
     elif args.csv:
         bars = load_csv(args.csv)
     else:

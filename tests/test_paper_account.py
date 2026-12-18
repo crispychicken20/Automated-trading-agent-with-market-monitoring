@@ -66,3 +66,50 @@ def test_ibkr_connection_accepts_a_paper_account(cfg):
     broker.ib = StubIB(["DU1234567"])
     broker.connect()
     assert broker.ib.connected
+
+
+# ---- IBKR data conversion (works with ib_async 2.x and 3.x) -----------------
+
+def test_ibkr_bars_become_a_dataframe_without_polars(cfg):
+    from datetime import datetime, timezone
+
+    from ib_async import BarData
+
+    class BarsIB(StubIB):
+        def qualifyContracts(self, contract):
+            return [contract]
+
+        def reqHistoricalData(self, *args, **kwargs):
+            t = datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
+            return [BarData(date=t, open=1.0, high=2.0, low=0.5, close=1.5, volume=100,
+                            average=1.2, barCount=7)]
+
+    broker = IBKRBroker(cfg)
+    broker.ib = BarsIB(["DU1234567"])
+    df = broker.bars("SPY", "stocks")
+    assert list(df.columns) == ["date", "open", "high", "low", "close", "volume"]
+    assert df["close"].iloc[0] == 1.5
+
+
+def test_ibkr_empty_history_is_an_empty_frame(cfg):
+    class EmptyIB(StubIB):
+        def qualifyContracts(self, contract):
+            return [contract]
+
+        def reqHistoricalData(self, *args, **kwargs):
+            return []
+
+    broker = IBKRBroker(cfg)
+    broker.ib = EmptyIB(["DU1234567"])
+    assert broker.bars("BTC", "crypto").empty
+
+
+def test_unknown_symbol_raises_a_clear_error(cfg):
+    class NoneIB(StubIB):
+        def qualifyContracts(self, contract):
+            return [None]  # ib_async 3.x reports an unknown contract this way
+
+    broker = IBKRBroker(cfg)
+    broker.ib = NoneIB(["DU1234567"])
+    with pytest.raises(RuntimeError, match="could not find contract XYZ"):
+        broker.contract("XYZ", "stocks")

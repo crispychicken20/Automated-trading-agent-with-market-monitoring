@@ -89,14 +89,12 @@ class IBKRBroker:
             cls = Stock if market == "stocks" else Crypto
             contract = cls(symbol, m.exchange, m.currency)
             qualified = self.ib.qualifyContracts(contract)
-            if not qualified:
+            if not qualified or qualified[0] is None:
                 raise RuntimeError(f"IBKR could not find contract {symbol} ({market})")
             self._contracts[key] = qualified[0]
         return self._contracts[key]
 
     def bars(self, symbol: str, market: str, duration: str | None = None) -> pd.DataFrame:
-        from ib_async import util
-
         m = self.cfg.market(market)
         raw = self.ib.reqHistoricalData(
             self.contract(symbol, market),
@@ -107,10 +105,11 @@ class IBKRBroker:
             useRTH=market == "stocks",
             formatDate=2,  # bar start times as UTC datetimes
         )
-        df = util.df(raw)
-        if df is None or df.empty:
-            return pd.DataFrame(columns=BAR_COLUMNS)
-        return df[BAR_COLUMNS].reset_index(drop=True)
+        # Built by hand: ib_async's util.df() needs polars from version 3 on.
+        return pd.DataFrame(
+            [[getattr(bar, col) for col in BAR_COLUMNS] for bar in raw or []],
+            columns=BAR_COLUMNS,
+        )
 
     def positions(self) -> dict[str, Position]:
         result = {}
