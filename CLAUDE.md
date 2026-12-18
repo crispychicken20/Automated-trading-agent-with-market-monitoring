@@ -11,6 +11,9 @@ summarize and advise**.
 3. Flag anything abnormal:
    - any `error` events, especially repeated ones (connection loss, contract lookups failing)
    - `stale` events: the data feed stopped for a symbol, so the bot is not trading it
+   - `disconnected` events: TWS went away. Say how long until `reconnected` (stop-losses are
+     not checked meanwhile); a `disconnected` with no `reconnected` after it means the bot is
+     still waiting for TWS
    - a `halt` (daily loss limit hit)
    - orders that are not `Filled` (cancelled limits mean slippage_bps may be too tight)
    - no equity snapshots in the last hour while the market is open (engine may be down)

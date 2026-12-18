@@ -34,6 +34,7 @@ class OrderResult:
 class Broker(Protocol):
     def connect(self) -> None: ...
     def disconnect(self) -> None: ...
+    def is_connected(self) -> bool: ...
     def account_ids(self) -> list[str]: ...
     def bars(self, symbol: str, market: str) -> pd.DataFrame:
         """Recent bars, oldest first. `date` is each bar's start time in UTC (naive values
@@ -71,6 +72,9 @@ class IBKRBroker:
 
     def account_ids(self) -> list[str]:
         return list(self.ib.managedAccounts())
+
+    def is_connected(self) -> bool:
+        return self.ib.isConnected()
 
     def disconnect(self) -> None:
         if self.ib.isConnected():

@@ -12,8 +12,11 @@ import pandas as pd
 
 from .broker import Broker, Position
 from .config import Config, LiveAccountError, check_paper_accounts
-from .hours import ET, MARKET_OPEN, in_flatten_window, stock_entry_allowed, stock_market_open
+from .hours import (
+    ET, MARKET_OPEN, in_flatten_window, stock_entry_allowed, stock_market_open, stock_session,
+)
 from .journal import Journal, now_utc
+from .report import write_report
 from .risk import AccountState, RiskManager
 from .strategy import add_indicators, entry_signal, exit_signal
 
@@ -52,10 +55,13 @@ class Engine:
         self.committed_usd = 0.0
         self.last_decided_bar: dict[str, pd.Timestamp] = {}
         self.stale_reported: set[tuple[str, pd.Timestamp]] = set()
+        self.disconnected_since: datetime | None = None
 
     # ---- main loop -------------------------------------------------------
 
-    def run(self) -> None:
+    def run(self, until_close: bool = False) -> Path | None:
+        """Trade until stopped. With `until_close`, stop by itself at today's stock close,
+        make sure nothing is left open and return the path of the daily report it wrote."""
         self.broker.connect()
         accounts = self.broker.account_ids()
         try:
@@ -64,28 +70,101 @@ class Engine:
             self.journal.event("stop", f"refused to start: {exc}")
             self.broker.disconnect()
             raise
+
+        session_close = None
+        if until_close:
+            session = stock_session(self.clock().astimezone(ET).date())
+            if session is None or self.clock() >= session[1]:
+                self.journal.event("stop", "no stock session left today (--until-close); nothing to do")
+                log.info("no stock session left today; exiting")
+                self.broker.disconnect()
+                return None
+            session_close = session[1]
+
         self.journal.event(
-            "start", "engine started", config_port=self.cfg.ibkr.port, accounts=accounts
+            "start", "engine started", config_port=self.cfg.ibkr.port, accounts=accounts,
+            until=session_close.isoformat() if session_close else None,
         )
         log.info("engine started; create a file named %s to stop", self.cfg.engine.kill_switch_file)
         try:
             while True:
                 if self.kill_switch_on():
-                    self.flatten_all("kill switch")
-                    self.journal.event("stop", "kill switch file found; flattened and stopped")
-                    log.warning("kill switch: flattened all positions, stopping")
-                    return
-                try:
-                    self.tick()
-                except Exception as exc:  # keep running; errors are journaled for the agent
-                    self.journal.event("error", repr(exc), traceback=traceback.format_exc())
-                    log.exception("tick failed")
+                    if self.ensure_connected():
+                        self.flatten_all("kill switch")
+                        self.journal.event("stop", "kill switch file found; flattened and stopped")
+                        log.warning("kill switch: flattened all positions, stopping")
+                    else:
+                        self.journal.event(
+                            "stop", "kill switch file found while disconnected from TWS; "
+                            "could NOT flatten, check positions in TWS"
+                        )
+                        log.error("kill switch while disconnected: positions NOT flattened")
+                    return None
+                if session_close is not None and self.clock() >= session_close:
+                    return self.finish_session()
+                if self.ensure_connected():
+                    try:
+                        self.tick()
+                    except Exception as exc:  # keep running; errors are journaled for the agent
+                        self.journal.event("error", repr(exc), traceback=traceback.format_exc())
+                        log.exception("tick failed")
                 self.broker.sleep(self.cfg.engine.poll_seconds)
+        except LiveAccountError as exc:
+            self.journal.event("stop", f"refused to continue after reconnecting: {exc}")
+            raise
         except KeyboardInterrupt:
             self.journal.event("stop", "stopped by user (positions left open)")
             log.info("stopped by user")
+            return None
         finally:
             self.broker.disconnect()
+
+    def ensure_connected(self) -> bool:
+        """True when connected to TWS. Otherwise try once to reconnect (the main loop calls
+        this every poll, so it keeps retrying) and journal the outage once, not every poll."""
+        if self.broker.is_connected():
+            return True
+        now = self.clock()
+        if self.disconnected_since is None:
+            self.disconnected_since = now
+            self.journal.event("disconnected", "lost connection to TWS; retrying every poll")
+            log.warning("lost connection to TWS; retrying every %ss", self.cfg.engine.poll_seconds)
+        try:
+            self.broker.disconnect()
+            self.broker.connect()
+        except LiveAccountError:
+            raise
+        except Exception as exc:
+            log.info("reconnect failed: %r", exc)
+            return False
+        # Whatever answered might be a different login; it must still be a paper account.
+        check_paper_accounts(self.broker.account_ids(), self.cfg.ibkr.allow_live)
+        minutes = (now - self.disconnected_since).total_seconds() / 60
+        self.journal.event("reconnected", f"reconnected to TWS after {minutes:.0f} min")
+        log.info("reconnected to TWS after %.0f min", minutes)
+        self.disconnected_since = None
+        return True
+
+    def finish_session(self) -> Path:
+        """End of an --until-close run: nothing may be left open overnight unwatched."""
+        try:
+            if self.ensure_connected():
+                self.flatten_all("end of session")  # stocks were flattened before the close
+            else:
+                self.journal.event(
+                    "error", "session ended while disconnected from TWS; could not check "
+                    "for open positions"
+                )
+        except LiveAccountError:
+            raise
+        except Exception as exc:
+            self.journal.event("error", f"end-of-session flatten failed: {exc!r}",
+                               traceback=traceback.format_exc())
+            log.exception("end-of-session flatten failed")
+        self.journal.event("stop", "stock session over (--until-close)")
+        path = write_report(self.journal, self.clock().date(), self.cfg.engine.reports_dir)
+        log.info("session over; report written to %s", path)
+        return path
 
     def kill_switch_on(self) -> bool:
         return Path(self.cfg.engine.kill_switch_file).exists()

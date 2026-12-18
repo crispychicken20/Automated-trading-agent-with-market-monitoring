@@ -37,6 +37,7 @@ def build_report(journal: Journal, day: date) -> str:
         f"- Errors: {kinds.get('error', 0)}",
         f"- Halts: {kinds.get('halt', 0)}",
         f"- Stale data warnings: {kinds.get('stale', 0)}",
+        f"- Disconnections from TWS: {kinds.get('disconnected', 0)}",
         "",
         "## Orders",
         "",
@@ -55,7 +56,10 @@ def build_report(journal: Journal, day: date) -> str:
     else:
         lines.append("No orders today.")
 
-    notable = [e for e in events if e["kind"] in ("error", "halt", "blocked", "stale", "start", "stop")]
+    notable_kinds = (
+        "error", "halt", "blocked", "stale", "disconnected", "reconnected", "start", "stop",
+    )
+    notable = [e for e in events if e["kind"] in notable_kinds]
     lines += ["", "## Notable events", ""]
     if notable:
         for e in notable[-50:]:

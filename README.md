@@ -104,11 +104,38 @@ tradebot check                  # connect to IBKR, print account value, position
 tradebot backtest data/SPY.csv  # backtest the strategy on a CSV of bars
 tradebot backtest --ibkr SPY --market stocks --duration "30 D"   # or pull history from IBKR
 tradebot run                    # start the trading loop (Ctrl+C to stop)
+tradebot run --until-close      # trade today's session, then stop and write the report
 tradebot report                 # write today's summary to reports/YYYY-MM-DD.md
 touch KILL                      # emergency stop: flatten everything and exit
 ```
 
 A backtest CSV needs the columns `date,open,high,low,close,volume`.
+
+### A day's run: `--until-close`
+
+`tradebot run --until-close` is the hands-off way to run one trading day:
+
+- Start it any time before the close. Before 9:30 am ET it waits (no stock trades before the
+  open), taking an equity snapshot each poll.
+- At the close (4:00 pm ET, or 1:00 pm on early-close days) it stops by itself. Stocks are
+  already flat from the flatten window; any crypto position is closed too, since nobody is
+  watching overnight. It then writes `reports/YYYY-MM-DD.md` and prints the path.
+- On a weekend or market holiday, or after the close, it exits right away without trading.
+
+To start it automatically, schedule `tradebot run --until-close` for each weekday morning
+(Windows Task Scheduler, cron or launchd). TWS has to be running and logged in by then; TWS also
+restarts itself once a day (*File → Global Configuration → Lock and Exit*), so set that time to
+after the close.
+
+### If TWS disconnects
+
+The bot checks its connection to TWS before every poll. If TWS goes away (restart, network blip,
+re-login), it logs one `disconnected` event, makes no trading decisions, and tries to reconnect
+every `poll_seconds` until TWS is back, then logs `reconnected after N min`. After reconnecting it
+checks again that the account is a paper account and stops if not. Positions are not touched
+while disconnected (stop-losses can't be checked either, so a long outage shows up in the
+report as `Disconnections from TWS`). The kill switch still works: the bot tries to reconnect
+first so it can flatten, and if that fails it stops and logs that positions were **not** closed.
 
 ## Having an agent supervise it
 

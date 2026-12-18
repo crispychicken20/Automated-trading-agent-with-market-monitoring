@@ -16,7 +16,12 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("check", help="connect to IBKR and print account, positions and config")
-    sub.add_parser("run", help="start the trading loop")
+    run = sub.add_parser("run", help="start the trading loop")
+    run.add_argument(
+        "--until-close", action="store_true",
+        help="stop by itself at today's stock close, flatten and write the daily report "
+             "(exits right away on weekends and market holidays)",
+    )
     rep = sub.add_parser("report", help="write the daily report")
     rep.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
 
@@ -38,10 +43,18 @@ def main(argv: list[str] | None = None) -> int:
         from .engine import Engine
 
         try:
-            Engine(cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path)).run()
+            report = Engine(cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path)).run(
+                until_close=args.until_close
+            )
         except LiveAccountError as exc:
             print(f"Refusing to start: {exc}", file=sys.stderr)
             return 1
+        except OSError as exc:
+            print(f"Could not connect: {exc}\nIs TWS or IB Gateway running with the API enabled "
+                  f"on port {cfg.ibkr.port}? See README > Setup.", file=sys.stderr)
+            return 1
+        if report is not None:
+            print(f"Session over. Report: {report}")
         return 0
     if args.command == "report":
         return cmd_report(cfg, args.day)

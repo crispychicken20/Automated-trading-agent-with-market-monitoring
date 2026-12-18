@@ -78,6 +78,7 @@ class FakeBroker:
 
     def connect(self): pass
     def disconnect(self): pass
+    def is_connected(self): return True
     def account_ids(self): return list(self.accounts)
     def sleep(self, seconds): pass
 
