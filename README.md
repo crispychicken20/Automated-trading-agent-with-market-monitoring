@@ -48,7 +48,10 @@ tradebot report → reports/YYYY-MM-DD.md → read by the agent
   the close, so nothing is held overnight. New stock positions open only between **10:00 and
   15:00 ET** (`no_entry_minutes_after_open` / `no_entry_minutes_before_close`): the opening and
   closing volume spikes pass the volume filter every day without being real breakouts. Exits
-  are allowed at any time. Backtests apply the same window. **Crypto** (BTC, ETH via Paxos) trades 24/7.
+  are allowed at any time. Backtests apply the same window.
+- **Holidays and early closes** follow the official NYSE calendar: no stock trading on market
+  holidays, and on 1:00 pm early-close days (Christmas Eve, the day after Thanksgiving) the
+  entry window and the end-of-day flatten move earlier to match. **Crypto** (BTC, ETH via Paxos) trades 24/7.
 
 Decisions are made only on **finished** 5-minute bars, the same bars the backtest uses, once
 per bar. The bar that is still forming only sets the order's limit price. If the newest
