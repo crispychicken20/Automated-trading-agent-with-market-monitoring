@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -80,16 +81,18 @@ class Journal:
         return sum(1 for o in self.orders_on(day) if o["status"] == "Filled")
 
     def stock_day_trades(self, since: date) -> int:
-        """Count stock round trips (buy and sell of the same symbol on the same day)."""
+        """Count stock round trips (a buy and a sell of the same symbol on the same day).
+        Several round trips in one symbol on one day each count."""
         rows = self.db.execute(
             "SELECT substr(ts, 1, 10) AS d, symbol, side FROM orders "
             "WHERE market = 'stocks' AND status = 'Filled' AND substr(ts, 1, 10) >= ?",
             (since.isoformat(),),
         ).fetchall()
-        sides: dict[tuple[str, str], set[str]] = {}
-        for r in rows:
-            sides.setdefault((r["d"], r["symbol"]), set()).add(r["side"])
-        return sum(1 for s in sides.values() if {"BUY", "SELL"} <= s)
+        fills = Counter((r["d"], r["symbol"], r["side"]) for r in rows)
+        return sum(
+            min(n, fills[d, symbol, "SELL"])
+            for (d, symbol, side), n in list(fills.items()) if side == "BUY"
+        )
 
     def business_days_ago(self, today: date, n: int) -> date:
         d = today
