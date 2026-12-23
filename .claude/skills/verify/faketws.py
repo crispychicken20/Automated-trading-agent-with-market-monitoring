@@ -42,7 +42,7 @@ async def client(r,w):
                 q=o("ContractDataRequest"); m=P("ContractData")(); m.reqId=q.reqId; m.contract.CopyFrom(con(q.contract.symbol)); m.contractDetails.minTick="0.01"; send(10,m)
                 m=P("ContractDataEnd")(); m.reqId=q.reqId; send(52,m)
             elif mid==20:
-                q=o("HistoricalDataRequest"); m=P("HistoricalData")(); m.reqId=q.reqId; now=time.time(); last=int(now//300*300)
+                q=o("HistoricalDataRequest"); m=P("HistoricalData")(); m.reqId=q.reqId; now=time.time()-60*float(os.environ.get("DATA_DELAY_MIN",0)); last=int(now//300*300)
                 for t in range(last-300*100,last+1,300):
                     c,v=price(q.contract.symbol,t); x=m.historicalDataBars.add(); x.date=str(t); x.open=x.high=x.low=x.close=c; x.volume=str(v); x.WAP=str(c); x.barCount=1
                 send(17,m); m=P("HistoricalDataEnd")(); m.reqId=q.reqId; send(108,m)

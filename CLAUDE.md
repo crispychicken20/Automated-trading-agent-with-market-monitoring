@@ -48,6 +48,8 @@ Back any proposed change with a backtest (`tradebot backtest ...`) before and af
   a live account, tell the user; don't work around it.
 - Raise `max_position_usd`, `max_open_positions`, `daily_loss_limit_usd`, `max_trades_per_day`
   or `max_stock_day_trades_5d`.
+- Use `--delayed-data` for anything but paper testing, or draw conclusions about the strategy
+  from the P&L of a report marked "Delayed-data test run".
 - Place, modify or cancel orders directly, or bypass `risk.py`.
 - Delete or edit `data/journal.sqlite`.
 - Describe results as guaranteed or give personalized financial advice.

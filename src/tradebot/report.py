@@ -19,6 +19,12 @@ def build_report(journal: Journal, day: date) -> str:
     ).fetchone()
 
     lines = [f"# Trading report {day.isoformat()}", ""]
+    if any(e["kind"] == "delayed" for e in events):
+        lines += [
+            "**Delayed-data test run:** the bot traded on ~15-minute-old stock prices. This "
+            "tests the plumbing; the P&L says nothing about the strategy.",
+            "",
+        ]
     if start is not None and last is not None:
         pnl = last[0] - start
         lines += [

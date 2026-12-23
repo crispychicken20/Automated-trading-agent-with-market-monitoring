@@ -151,6 +151,25 @@ fine), and the PC's sleep settings must allow wake timers.
 On macOS or Linux, schedule `tradebot --log-file logs/run.log run --until-close` with cron or
 launchd instead.
 
+### Without real-time stock data: `--delayed-data`
+
+Without a real-time subscription, IBKR serves US stock bars about 15 minutes late. A normal run
+treats them as stale and never trades. To test the bot anyway:
+
+```bash
+tradebot run --until-close --delayed-data
+```
+
+- Decisions use the newest bar that is complete in the delayed feed, about 16 minutes behind.
+  A feed that falls further behind is still reported as stale.
+- Limit prices get at least 1% of room (`slippage_bps` 100), since the market has moved since
+  the price was made. Positions are sized on that limit, so the budget caps still hold.
+- New positions need both the signal bar and the current time to be inside the entry window.
+  The end-of-day flatten runs on the real clock.
+- It refuses to start with `allow_live: true`, and the report is marked as a test run.
+  **The P&L means nothing**: signals, stop-losses and take-profits all react 15 minutes late.
+- Crypto is unaffected. Don't use the flag once you have real-time data.
+
 ### If TWS disconnects
 
 The bot checks its connection to TWS before every poll. If TWS goes away (restart, network blip,

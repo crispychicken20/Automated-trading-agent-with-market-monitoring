@@ -13,7 +13,7 @@ main loop, connection handling or orders. Never point it at a real TWS.
    `FT_SCALE` = 60 (one real second is a minute).
 5. `LD_PRELOAD=$W/ft.so python faketws.py DU1234567 7601 &`, then
    `LD_PRELOAD=$W/ft.so tradebot run --until-close`. `CROSS_AT` (epoch of a 5-minute bar start)
-   makes NVDA give a buy signal when that bar closes.
+   makes NVDA give a buy signal when that bar closes. `DATA_DELAY_MIN=15` serves late bars.
 
 Worth driving: kill -9 the stand-in and restart it; restart it as `U7654321` (must be refused);
 KILL file with it up and down; drop it across the close; a holiday and an early close.

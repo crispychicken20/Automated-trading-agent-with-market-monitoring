@@ -29,6 +29,11 @@ def main(argv: list[str] | None = None) -> int:
         help="stop by itself at today's stock close, flatten and write the daily report "
              "(exits right away on weekends and market holidays)",
     )
+    run.add_argument(
+        "--delayed-data", action="store_true",
+        help="paper test mode for accounts without real-time stock data: trade on IBKR's "
+             "15-minute-delayed prices (the P&L is not meaningful)",
+    )
     rep = sub.add_parser("report", help="write the daily report")
     rep.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
 
@@ -57,9 +62,13 @@ def main(argv: list[str] | None = None) -> int:
         from .engine import Engine
 
         try:
-            report = Engine(cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path)).run(
-                until_close=args.until_close
-            )
+            report = Engine(
+                cfg, IBKRBroker(cfg), Journal(cfg.engine.journal_path),
+                delayed_data=args.delayed_data,
+            ).run(until_close=args.until_close)
+        except ValueError as exc:
+            print(f"Refusing to start: {exc}", file=sys.stderr)
+            return 1
         except LiveAccountError as exc:
             logging.getLogger("tradebot").error("refusing to start: %s", exc)
             print(f"Refusing to start: {exc}", file=sys.stderr)

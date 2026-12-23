@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import traceback
 from datetime import datetime, timedelta
@@ -21,6 +22,12 @@ from .risk import AccountState, RiskManager
 from .strategy import add_indicators, entry_signal, exit_signal
 
 log = logging.getLogger("tradebot")
+
+# --delayed-data test mode. IBKR's free US stock data runs 15 minutes late; the extra minute
+# makes sure a bar is really complete in the feed before it counts as finished.
+STOCK_DATA_DELAY = timedelta(minutes=16)
+# The market has moved since a delayed price, so limits need more room to fill.
+DELAYED_SLIPPAGE_BPS = 100
 
 
 def completed_bars(bars: pd.DataFrame, now: datetime, bar_seconds: int) -> pd.DataFrame:
@@ -44,7 +51,16 @@ class Engine:
         broker: Broker,
         journal: Journal,
         clock: Callable[[], datetime] = now_utc,
+        delayed_data: bool = False,
     ):
+        if delayed_data:
+            if cfg.ibkr.allow_live:
+                raise ValueError("--delayed-data is for paper testing; ibkr.allow_live must be false")
+            slippage = max(cfg.risk.slippage_bps, DELAYED_SLIPPAGE_BPS)
+            cfg = dataclasses.replace(
+                cfg, risk=dataclasses.replace(cfg.risk, slippage_bps=slippage)
+            )
+        self.stock_delay = STOCK_DATA_DELAY if delayed_data else timedelta(0)
         self.cfg = cfg
         self.broker = broker
         self.journal = journal
@@ -85,6 +101,9 @@ class Engine:
             "start", "engine started", config_port=self.cfg.ibkr.port, accounts=accounts,
             until=session_close.isoformat() if session_close else None,
         )
+        if self.stock_delay:
+            self.journal.event("delayed", "delayed-data test mode: trading on ~15-minute-old prices")
+            log.warning("DELAYED-DATA TEST MODE: stock prices are ~15 min old; ignore the P&L")
         log.info("engine started; create a file named %s to stop", self.cfg.engine.kill_switch_file)
         try:
             while True:
@@ -220,12 +239,14 @@ class Engine:
         # The latest traded price (possibly from the forming bar) sets order prices;
         # buy and sell decisions use finished bars only.
         price = float(raw["close"].iloc[-1])
-        bars = completed_bars(raw, now, mcfg.bar_seconds)
+        delay = self.stock_delay if market == "stocks" else timedelta(0)
+        data_now = now - delay  # the moment the newest data describes
+        bars = completed_bars(raw, data_now, mcfg.bar_seconds)
         if bars.empty:
             return 0
         bar_len = pd.Timedelta(seconds=mcfg.bar_seconds)
         bar_start = pd.to_datetime(bars["date"].iloc[-1], utc=True)
-        if pd.Timestamp(now) - (bar_start + bar_len) > 2 * bar_len:
+        if pd.Timestamp(data_now) - (bar_start + bar_len) > 2 * bar_len:
             self.report_stale(symbol, market, bar_start, now)
             return 0
         # The loop polls more often than bars finish: decide once per finished bar.
@@ -244,8 +265,12 @@ class Engine:
         if sig.action != "buy":
             return 0
         decided_at = (bar_start + bar_len).to_pydatetime()
-        if market == "stocks" and not stock_entry_allowed(
-            decided_at, mcfg.no_entry_minutes_after_open, mcfg.no_entry_minutes_before_close
+        # With delayed data the order goes in well after the bar, so check that time too.
+        if market == "stocks" and not all(
+            stock_entry_allowed(
+                t, mcfg.no_entry_minutes_after_open, mcfg.no_entry_minutes_before_close
+            )
+            for t in ((decided_at, now) if delay else (decided_at,))
         ):
             self.journal.event(
                 "blocked", "buy signal blocked: outside stock entry hours", symbol,
@@ -289,7 +314,8 @@ class Engine:
             return
         if market == "stocks":
             opened = datetime.combine(now.astimezone(ET).date(), MARKET_OPEN, tzinfo=ET)
-            if now - opened < timedelta(seconds=3 * self.cfg.market(market).bar_seconds):
+            quiet = timedelta(seconds=3 * self.cfg.market(market).bar_seconds)
+            if now - opened < quiet + self.stock_delay:
                 return
         self.stale_reported.add((symbol, bar_start))
         self.journal.event(
