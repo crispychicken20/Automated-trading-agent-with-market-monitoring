@@ -5,12 +5,16 @@ The engine only talks to the small `Broker` interface below, so tests can swap i
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import dataclass
 from typing import Protocol
 
 import pandas as pd
 
 from .config import Config, LiveAccountError, check_paper_accounts
+
+log = logging.getLogger("tradebot")
 
 BAR_COLUMNS = ["date", "open", "high", "low", "close", "volume"]
 
@@ -81,8 +85,14 @@ class IBKRBroker:
             self.ib.disconnect()
 
     def sleep(self, seconds: float) -> None:
-        # ib.sleep keeps the IB event loop running while we wait.
-        self.ib.sleep(seconds)
+        # ib.sleep keeps the IB event loop running while we wait. It raises ConnectionError
+        # if TWS goes away meanwhile; finish the wait so the engine's next poll reconnects.
+        deadline = time.monotonic() + seconds
+        while (remaining := deadline - time.monotonic()) > 0:
+            try:
+                self.ib.sleep(remaining)
+            except ConnectionError as exc:
+                log.warning("connection to TWS dropped while waiting: %s", exc)
 
     def contract(self, symbol: str, market: str):
         key = (symbol, market)

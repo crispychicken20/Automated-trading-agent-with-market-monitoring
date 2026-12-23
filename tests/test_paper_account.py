@@ -1,3 +1,5 @@
+import time
+
 import pytest
 from conftest import MARKET_HOURS, FakeBroker, crossover_bars
 
@@ -124,3 +126,24 @@ def test_unknown_symbol_raises_a_clear_error(cfg):
     broker.ib = NoneIB(["DU1234567"])
     with pytest.raises(RuntimeError, match="could not find contract XYZ"):
         broker.contract("XYZ", "stocks")
+
+
+def test_sleep_survives_tws_going_away(cfg):
+    # ib_async cancels a running ib.sleep() with ConnectionError when the socket drops.
+    # That must not escape, or the engine dies instead of reconnecting.
+    class DroppingIB(StubIB):
+        calls = 0
+
+        def sleep(self, seconds):
+            self.calls += 1
+            if self.calls == 1:
+                self.connected = False
+                raise ConnectionError("Socket disconnect")
+            time.sleep(seconds)
+
+    broker = IBKRBroker(cfg)
+    broker.ib = DroppingIB(["DU1234567"])
+    start = time.monotonic()
+    broker.sleep(0.05)
+    assert time.monotonic() - start >= 0.05  # still waits out the poll, no busy retry
+    assert not broker.is_connected()
