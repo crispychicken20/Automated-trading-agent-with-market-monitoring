@@ -103,6 +103,7 @@ IBKR, so they only work while the bot is running.
 tradebot check                  # connect to IBKR, print account value, positions and config
 tradebot backtest data/SPY.csv  # backtest the strategy on a CSV of bars
 tradebot backtest --ibkr SPY --market stocks --duration "30 D"   # or pull history from IBKR
+tradebot test-order             # buy 1 paper share and sell it, to check orders work
 tradebot run                    # start the trading loop (Ctrl+C to stop)
 tradebot run --until-close      # trade today's session, then stop and write the report
 tradebot report                 # write today's summary to reports/YYYY-MM-DD.md
@@ -169,6 +170,16 @@ tradebot run --until-close --delayed-data
 - It refuses to start with `allow_live: true`, and the report is marked as a test run.
   **The P&L means nothing**: signals, stop-losses and take-profits all react 15 minutes late.
 - Crypto is unaffected. Don't use the flag once you have real-time data.
+
+### Checking that orders work: `tradebot test-order`
+
+Buys one share of the first stock in `config.yaml` (or `tradebot test-order AAPL`) and sells it
+again. Run it while the market is open and the bot is **not** running. It works with delayed
+data from about 20 minutes after the open. Paper accounts only.
+
+It obeys the risk limits and is written to the journal, so each successful test counts as one of
+the `max_stock_day_trades_5d` day trades. If the sell doesn't fill, it says that you still hold
+the share.
 
 ### If TWS disconnects
 

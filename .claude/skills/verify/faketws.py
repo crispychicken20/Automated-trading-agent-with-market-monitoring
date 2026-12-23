@@ -46,8 +46,12 @@ async def client(r,w):
                 for t in range(last-300*100,last+1,300):
                     c,v=price(q.contract.symbol,t); x=m.historicalDataBars.add(); x.date=str(t); x.open=x.high=x.low=x.close=c; x.volume=str(v); x.WAP=str(c); x.barCount=1
                 send(17,m); m=P("HistoricalDataEnd")(); m.reqId=q.reqId; send(108,m)
+            elif mid==4:
+                m=P("OrderStatus")(); m.orderId=o("CancelOrderRequest").orderId; m.status="Cancelled"; m.filled="0"; m.clientId=17; send(3,m); log("CANCEL")
             elif mid==3:
                 q=o("PlaceOrderRequest"); s=q.contract.symbol; a=q.order; sz=float(a.totalQuantity); sg=1 if a.action=="BUY" else -1
+                if a.action==os.environ.get("NO_FILL"):
+                    m=P("OrderStatus")(); m.orderId=q.orderId; m.status="Submitted"; m.filled="0"; m.remaining=str(sz); m.clientId=17; send(3,m); log("ORDER left unfilled",a.action,s); await w.drain(); continue
                 have=state["pos"].get(s,[0,0])[0]+sg*sz; state["pos"][s]=[have,a.lmtPrice if have else 0]; state["oid"]=q.orderId+1
                 json.dump(state,open(st,"w")); log("ORDER",a.action,sz,s,"@",round(a.lmtPrice,2),"-> position",have)
                 m=P("OrderStatus")(); m.orderId=q.orderId; m.status="Filled"; m.filled=str(sz); m.remaining="0"; m.avgFillPrice=a.lmtPrice; m.lastFillPrice=a.lmtPrice; m.permId=q.orderId+1000; m.clientId=17; send(3,m); pos(s)

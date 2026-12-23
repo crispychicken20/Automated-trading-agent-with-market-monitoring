@@ -34,6 +34,10 @@ def main(argv: list[str] | None = None) -> int:
         help="paper test mode for accounts without real-time stock data: trade on IBKR's "
              "15-minute-delayed prices (the P&L is not meaningful)",
     )
+    order = sub.add_parser(
+        "test-order", help="buy one share on the paper account and sell it, to check orders work"
+    )
+    order.add_argument("symbol", nargs="?", help="default: the first stock in config.yaml")
     rep = sub.add_parser("report", help="write the daily report")
     rep.add_argument("--day", help="YYYY-MM-DD (default: today, UTC)")
 
@@ -81,11 +85,39 @@ def main(argv: list[str] | None = None) -> int:
         if report is not None:
             print(f"Session over. Report: {report}")
         return 0
+    if args.command == "test-order":
+        return cmd_test_order(cfg, args.symbol)
     if args.command == "report":
         return cmd_report(cfg, args.day)
     if args.command == "backtest":
         return cmd_backtest(cfg, args)
     return 1
+
+
+def cmd_test_order(cfg, symbol: str | None) -> int:
+    from .broker import IBKRBroker
+    from .ordertest import run_test_order
+
+    symbol = (symbol or cfg.stocks.symbols[0]).upper()
+    broker = IBKRBroker(cfg)
+    try:
+        broker.connect()
+    except LiveAccountError as exc:
+        print(f"Refusing to continue: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Could not connect: {exc}\nIs TWS running with the API enabled on port "
+              f"{cfg.ibkr.port}? If the bot is running, stop it first: both use the same "
+              "connection ID.", file=sys.stderr)
+        return EXIT_NO_TWS
+    try:
+        run_test_order(cfg, broker, Journal(cfg.engine.journal_path), symbol)
+    except RuntimeError as exc:
+        print(f"Test order failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        broker.disconnect()
+    return 0
 
 
 def cmd_check(cfg) -> int:

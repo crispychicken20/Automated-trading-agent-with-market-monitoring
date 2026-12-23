@@ -50,6 +50,7 @@ Back any proposed change with a backtest (`tradebot backtest ...`) before and af
   or `max_stock_day_trades_5d`.
 - Use `--delayed-data` for anything but paper testing, or draw conclusions about the strategy
   from the P&L of a report marked "Delayed-data test run".
+- Run `tradebot test-order` unless the user asked for it in this session.
 - Place, modify or cancel orders directly, or bypass `risk.py`.
 - Delete or edit `data/journal.sqlite`.
 - Describe results as guaranteed or give personalized financial advice.
