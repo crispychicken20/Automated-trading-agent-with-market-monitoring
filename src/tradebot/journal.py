@@ -30,6 +30,15 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def business_days_ago(today: date, n: int) -> date:
+    d = today
+    while n > 0:
+        d -= timedelta(days=1)
+        if d.weekday() < 5:
+            n -= 1
+    return d
+
+
 class Journal:
     def __init__(self, path: str | Path, clock=now_utc):
         self.clock = clock
@@ -95,9 +104,4 @@ class Journal:
         )
 
     def business_days_ago(self, today: date, n: int) -> date:
-        d = today
-        while n > 0:
-            d -= timedelta(days=1)
-            if d.weekday() < 5:
-                n -= 1
-        return d
+        return business_days_ago(today, n)

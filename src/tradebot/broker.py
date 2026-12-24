@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 import pandas as pd
@@ -108,11 +109,14 @@ class IBKRBroker:
             self._contracts[key] = qualified[0]
         return self._contracts[key]
 
-    def bars(self, symbol: str, market: str, duration: str | None = None) -> pd.DataFrame:
+    def bars(
+        self, symbol: str, market: str, duration: str | None = None,
+        end: datetime | None = None,
+    ) -> pd.DataFrame:
         m = self.cfg.market(market)
         raw = self.ib.reqHistoricalData(
             self.contract(symbol, market),
-            endDateTime="",
+            endDateTime=end or "",
             durationStr=duration or m.history,
             barSizeSetting=m.bar_size,
             whatToShow="TRADES" if market == "stocks" else "AGGTRADES",

@@ -14,6 +14,7 @@ from .journal import Journal, now_utc
 # `tradebot run` exit code when TWS could not be reached at start, so a scheduler can retry
 # (a refused live account exits 1 and must not be retried).
 EXIT_NO_TWS = 3
+HISTORY_DIR = "data/history"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,6 +48,14 @@ def main(argv: list[str] | None = None) -> int:
     bt.add_argument("--market", choices=["stocks", "crypto"], default="stocks")
     bt.add_argument("--duration", default="30 D", help='IBKR duration, e.g. "30 D"')
     bt.add_argument("--fee", type=float, default=1.0, help="fee per order in dollars")
+
+    hist = sub.add_parser("history", help="download months of price history from IBKR")
+    hist.add_argument("symbols", nargs="*", help="default: the stocks in config.yaml")
+    hist.add_argument("--months", type=int, default=12)
+
+    ana = sub.add_parser("analyze", help="test the strategy and variations on that history")
+    ana.add_argument("symbols", nargs="*", help="default: the stocks in config.yaml")
+    ana.add_argument("--fee", type=float, default=1.0, help="fee per order in dollars")
 
     args = parser.parse_args(argv)
     handlers: list[logging.Handler] = [logging.StreamHandler()]
@@ -85,6 +94,10 @@ def main(argv: list[str] | None = None) -> int:
         if report is not None:
             print(f"Session over. Report: {report}")
         return 0
+    if args.command == "history":
+        return cmd_history(cfg, args)
+    if args.command == "analyze":
+        return cmd_analyze(cfg, args)
     if args.command == "test-order":
         return cmd_test_order(cfg, args.symbol)
     if args.command == "report":
@@ -92,6 +105,73 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "backtest":
         return cmd_backtest(cfg, args)
     return 1
+
+
+def cmd_history(cfg, args) -> int:
+    from .broker import IBKRBroker
+    from .history import download
+
+    # Its own connection ID, so it can run next to the bot.
+    cfg.ibkr.client_id += 1
+    broker = IBKRBroker(cfg)
+    try:
+        broker.connect()
+    except LiveAccountError as exc:
+        print(f"Refusing to continue: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"Could not connect: {exc}\nIs TWS running with the API enabled on port "
+              f"{cfg.ibkr.port}?", file=sys.stderr)
+        return EXIT_NO_TWS
+    failed = []
+    try:
+        for symbol in [s.upper() for s in args.symbols] or cfg.stocks.symbols:
+            print(f"{symbol}: downloading {args.months} months ...")
+            try:
+                got = download(broker, symbol, args.months, HISTORY_DIR, cfg.stocks.bar_seconds)
+            except ConnectionError:
+                raise
+            except RuntimeError as exc:
+                print(f"  {exc}", file=sys.stderr)
+                got = None
+            if got is None:
+                failed.append(symbol)
+    except ConnectionError as exc:
+        print(f"Lost TWS ({exc}). Run the same command again; it continues where it stopped.",
+              file=sys.stderr)
+        return 1
+    finally:
+        broker.disconnect()
+    if failed:
+        print(f"No data for: {', '.join(failed)}", file=sys.stderr)
+        return 1
+    print(f"Saved in {HISTORY_DIR}. Next: tradebot analyze")
+    return 0
+
+
+def cmd_analyze(cfg, args) -> int:
+    from .analyze import analyze
+    from .history import load_history
+
+    symbols = [s.upper() for s in args.symbols] or cfg.stocks.symbols
+    bars = {s: load_history(s, HISTORY_DIR) for s in symbols}
+    missing = [s for s, df in bars.items() if df is None]
+    if missing:
+        print(f"No history for {', '.join(missing)}. Run `tradebot history` first.", file=sys.stderr)
+        return 1
+    print("Testing ...")
+    try:
+        result = analyze(bars, cfg, fee=args.fee)
+    except ValueError as exc:
+        print(f"Can't analyze: {exc}", file=sys.stderr)
+        return 1
+    text = result.markdown()
+    path = Path(cfg.engine.reports_dir) / f"analysis-{now_utc().date()}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    print(text)
+    print(f"(saved to {path})")
+    return 0
 
 
 def cmd_test_order(cfg, symbol: str | None) -> int:

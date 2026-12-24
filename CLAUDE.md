@@ -34,7 +34,9 @@ Only with the user's approval in this session, and only inside these bounds, in 
 | `risk.take_profit_pct` | 1.0–6.0 |
 | `markets.*.symbols` | add/remove liquid symbols the user names |
 
-Back any proposed change with a backtest (`tradebot backtest ...`) before and after.
+Back any proposed change with `tradebot analyze` (or `tradebot backtest ...`) before and after.
+Judge by its "Newer data" table only. Don't tune settings until that table looks good: that
+turns the fair test into another round of picking lucky settings.
 
 ## What you must never do
 

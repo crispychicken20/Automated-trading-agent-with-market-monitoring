@@ -181,6 +181,22 @@ It obeys the risk limits and is written to the journal, so each successful test 
 the `max_stock_day_trades_5d` day trades. If the sell doesn't fill, it says that you still hold
 the share.
 
+### Is the strategy any good? `tradebot history` and `tradebot analyze`
+
+```bash
+tradebot history --months 12   # download 5-minute bars for the stocks in config.yaml
+tradebot analyze               # test the strategy and variations of it
+```
+
+`history` needs TWS open; it works while the market is closed and next to a running bot. Bars
+go to `data/history/`, and running it again only fetches what is missing.
+
+`analyze` simulates all stocks together under the live risk limits, with slippage and fees. It
+tries the current settings, variations of them, and two other ideas (breakouts and buying dips).
+It picks the best on the **older two thirds** of the data and judges it on the **newest third**,
+which it hasn't seen. The report goes to `reports/analysis-YYYY-MM-DD.md`. It never changes
+`config.yaml`, and the bot can only trade the EMA crossover; the other ideas are research.
+
 ### If TWS disconnects
 
 The bot checks its connection to TWS before every poll. If TWS goes away (restart, network blip,

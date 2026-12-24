@@ -1,5 +1,5 @@
 """Stand-in TWS: speaks the ib_async 3.x protobuf wire protocol. State in state.json."""
-import asyncio, importlib, json, os, struct, sys, time
+import asyncio, calendar, importlib, json, math, os, random, struct, sys, time
 from ib_async import _pb_msgids as M
 from ib_async._server_versions import MIN_CLIENT_VER
 P=lambda n: getattr(importlib.import_module(f"ib_async._pb.{n}_pb2"), n)
@@ -45,6 +45,14 @@ async def client(r,w):
                 q=o("HistoricalDataRequest"); m=P("HistoricalData")(); m.reqId=q.reqId; now=time.time()-60*float(os.environ.get("DATA_DELAY_MIN",0)); last=int(now//300*300)
                 for t in range(last-300*100,last+1,300):
                     c,v=price(q.contract.symbol,t); x=m.historicalDataBars.add(); x.date=str(t); x.open=x.high=x.low=x.close=c; x.volume=str(v); x.WAP=str(c); x.barCount=1
+                if q.endDateTime:  # `tradebot history`: RTH random walk for the 30 days before it
+                    del m.historicalDataBars[:]; stop=calendar.timegm(time.strptime(q.endDateTime,"%Y%m%d %H:%M:%S UTC"))
+                    for t in range((stop-30*86400+299)//300*300,stop,300):
+                        g=time.gmtime(t); mins=g.tm_hour*60+g.tm_min
+                        if g.tm_wday>4 or not 870<=mins<1260: continue
+                        c=100+5*math.sin(t/90000)+random.Random(t).gauss(0,.2)
+                        x=m.historicalDataBars.add(); x.date=str(t); x.open=x.high=x.low=x.close=c; x.volume=str(100+t//300%7*40); x.WAP=str(c); x.barCount=1
+                    log("HISTORY",q.contract.symbol,q.endDateTime,q.duration,len(m.historicalDataBars))
                 send(17,m); m=P("HistoricalDataEnd")(); m.reqId=q.reqId; send(108,m)
             elif mid==4:
                 m=P("OrderStatus")(); m.orderId=o("CancelOrderRequest").orderId; m.status="Cancelled"; m.filled="0"; m.clientId=17; send(3,m); log("CANCEL")
